@@ -16,6 +16,7 @@ class Shelf:Form {
     ListBox list;
     TextBox search,body;
     Label heading,info;
+    Button compareZip,compareRemote,backupButton;
     string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     string[] paths;
     string Root { get{return paths[roots.SelectedIndex];} }
@@ -35,7 +36,7 @@ class Shelf:Form {
     }
     void Alert(string msg){MessageBox.Show(this,msg,"SkillShelf");}
     public Shelf(bool demo){
-        Text="SkillShelf   /   0.1.0";Font=new Font("Microsoft YaHei UI",10);
+        Text="SkillShelf   /   0.2.0";Font=new Font("Microsoft YaHei UI",10);
         BackColor=Color.FromArgb(241,246,245);ForeColor=ink;StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;ClientSize=new Size(960,626);
         paths=demo?new[]{Path.Combine(Application.StartupPath,"examples")}:
@@ -46,24 +47,26 @@ class Shelf:Form {
         SuspendLayout();
         while(Controls.Count>0)Controls[0].Dispose();
         Caption("SkillShelf",24,17,190,20,true).ForeColor=green;
-        Caption(T("本地技能管理","Local skills"),26,56,200,10,false);
+        Caption(paths.Length==1?T("示例技能库","Demo library"):T("本地技能管理","Local skills"),26,56,200,10,false);
         Btn(this,T("刷新","Refresh"),310,28,92,()=>RefreshList());
-        Btn(this,T("备份 ZIP","Backup ZIP"),412,28,120,Backup);
+        backupButton=Btn(this,T("备份 ZIP","Backup ZIP"),412,28,120,Backup);
         Btn(this,T("从 ZIP 安装","Import ZIP"),542,28,124,()=>Import(false));
         Btn(this,T("从 GitHub 安装","From GitHub"),676,28,158,()=>Import(true),true);
-        Btn(this,en?"中文":"EN",844,28,90,()=>{en=!en;LayoutShelf(roots.SelectedIndex);});
+        Btn(this,en?"中文":"EN",844,28,90,()=>{var chosen=list.SelectedItem;var filter=search.Text;en=!en;LayoutShelf(roots.SelectedIndex);search.Text=filter;if(chosen!=null)list.SelectedItem=chosen;});
         roots=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
         roots.Items.AddRange(paths.Length==1?new[]{"Demo"}:new[]{"Codex","Agents  /  Shared","Claude Code"});
         roots.SelectedIndex=index;Place(this,roots,26,107,244,32);
+        if(paths.Length==1){roots.Visible=false;Caption(T("示例目录  /  examples","Demo  /  examples"),24,107,244,10,true).ForeColor=green;}
         search=new TextBox();Place(this,search,26,177,244,30);
         Caption(T("按目录名搜索","Search by folder"),24,148,245,9,false);
         list=new ListBox{BorderStyle=BorderStyle.None,IntegralHeight=false,ItemHeight=32,DrawMode=DrawMode.OwnerDrawFixed};
         list.DrawItem+=(s,e)=>{if(e.Index<0)return;bool active=(e.State&DrawItemState.Selected)!=0;
-            e.Graphics.FillRectangle(active?Brushes.Honeydew:Brushes.White,e.Bounds);
+            e.Graphics.FillRectangle(active?Brushes.PaleTurquoise:Brushes.White,e.Bounds);
             TextRenderer.DrawText(e.Graphics,"  "+list.Items[e.Index],Font,e.Bounds,active?green:ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);};
         Place(this,list,26,216,244,350);
-        heading=Caption("",296,101,438,16,true);
-        Btn(this,T("检查 GitHub 更新","Check GitHub"),751,100,183,()=>Import(true,true));
+        heading=Caption("",296,101,314,15,true);
+        compareZip=Btn(this,T("比较 ZIP","Compare ZIP"),614,100,132,()=>Import(false,true));
+        compareRemote=Btn(this,T("比较 GitHub","Compare GitHub"),756,100,178,()=>Import(true,true));
         body=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,ReadOnly=true,BackColor=Color.White,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",11)};
         Place(this,body,300,149,634,417);
         info=Caption("",24,582,910,9,false);
@@ -86,6 +89,7 @@ class Shelf:Form {
         }catch(Exception e){ShowSkill();info.Text=e.Message;}
     }
     void ShowSkill(){
+        compareRemote.Enabled=compareZip.Enabled=backupButton.Enabled=Selected!=null;
         heading.Text=Selected==null?T("未找到技能","No skills found"):list.SelectedItem.ToString();
         body.Text=T("选择其他目录、清空搜索，或导入含 SKILL.md 的 ZIP。","Switch folders, clear search, or import a ZIP containing SKILL.md.");
         if(Selected!=null)try{
@@ -137,22 +141,9 @@ class Shelf:Form {
                     try{
                         var key=skills[choices.SelectedIndex];data=Library.Inspect(zip,key);
                         name.Text=compare?list.SelectedItem.ToString():Path.GetFileName(key.TrimEnd('/'));
-                        var lines=new List<string>();
-                        foreach(var item in data){
-                            string status="";
-                            if(compare){
-                                var local=Path.Combine(Selected,item.Key);
-                                Library.Root(Path.GetDirectoryName(local));
-                                if(!File.Exists(local))status="+ ";
-                                else {Library.Plain(local);status=new FileInfo(local).Length==item.Value.Length&&File.ReadAllBytes(local).SequenceEqual(item.Value)?"= ":"~ ";}
-                            }
-                            lines.Add(status+item.Key+"   ("+item.Value.Length+" B)");
-                        }
-                        if(compare)foreach(var f in Library.Files(Selected)){
-                            var rel=f.Substring(Selected.Length+1).Replace('\\','/');
-                            if(!data.ContainsKey(rel))lines.Add("- "+rel);
-                        }
-                        preview.Text=(compare?T("+ 远端新增   ~ 内容不同   = 相同   - 仅本地","+ remote   ~ changed   = same   - local"):T("仅安装可信技能。可在上方修改目录名。","Only install trusted skills. Edit folder name above."))+"\r\n\r\n"+String.Join("\r\n",lines)+"\r\n\r\n"+Encoding.UTF8.GetString(data["SKILL.md"]).Replace("\r","").Replace("\n","\r\n");
+                        if(!compare&&key=="")name.Text="imported-skill";
+                        var lines=Library.Describe(data,compare?Selected:null);
+                        preview.Text=(compare?T("+ 仅压缩包   ~ 内容不同   = 相同   - 仅本地","+ archive   ~ changed   = same   - local"):T("仅安装可信技能。可在上方修改目录名。","Only install trusted skills. Edit folder name above."))+"\r\n\r\n"+String.Join("\r\n",lines)+"\r\n\r\n"+Encoding.UTF8.GetString(data["SKILL.md"]).Replace("\r","").Replace("\n","\r\n");
                         ok.Enabled=true;
                     }catch(Exception ex){preview.Text=ex.Message;ok.Enabled=false;}
                 };
@@ -164,6 +155,13 @@ class Shelf:Form {
     [STAThread] static void Main(string[] args){
         Application.EnableVisualStyles();
         var app=new Shelf(args.Contains("--demo"));
+        if(args.Contains("--verify-demo")){
+            app.Show();app.search.Text="release";
+            if(app.list.Items.Count!=1 || !app.body.Text.Contains("Release notes"))Environment.Exit(1);
+            app.search.Text="no-match";if(app.compareZip.Enabled)Environment.Exit(2);
+            app.search.Clear();if(!app.compareZip.Enabled)Environment.Exit(3);
+            app.Close();return;
+        }
         if(args.Contains("--capture")){
             app.Show();app.search.Focus();Application.DoEvents();
             using(var bmp=new Bitmap(app.Width,app.Height)){app.DrawToBitmap(bmp,new Rectangle(0,0,app.Width,app.Height));bmp.Save("docs/preview.png",System.Drawing.Imaging.ImageFormat.Png);}

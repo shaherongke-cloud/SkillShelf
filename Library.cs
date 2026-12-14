@@ -74,6 +74,28 @@ class Library {
         if(!result.ContainsKey("SKILL.md") || result["SKILL.md"].Length>524288) throw new IOException("Invalid SKILL.md");
         return result;
     }
+    public static List<string> Describe(Dictionary<string,byte[]> data,string folder) {
+        var lines=new List<string>();
+        foreach(var item in data){
+            string status="";
+            if(folder!=null){
+                var local=Path.Combine(folder,item.Key);
+                Root(Path.GetDirectoryName(local));
+                if(!File.Exists(local))status="+ ";
+                else {
+                    Plain(local);
+                    status=new FileInfo(local).Length==item.Value.Length &&
+                        File.ReadAllBytes(local).SequenceEqual(item.Value)?"= ":"~ ";
+                }
+            }
+            lines.Add(status+item.Key+"   ("+item.Value.Length+" B)");
+        }
+        if(folder!=null)foreach(var f in Files(folder)){
+            var rel=f.Substring(folder.Length+1).Replace('\\','/');
+            if(!data.ContainsKey(rel))lines.Add("- "+rel);
+        }
+        return lines;
+    }
     public static void Install(string root,string name,Dictionary<string,byte[]> files) {
         Check(name);
         if(!Regex.IsMatch(name,@"^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$")) throw new IOException("Use letters, numbers, _ or - / 请使用英文名称");
